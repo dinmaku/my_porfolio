@@ -1,302 +1,243 @@
-<template>
- <div class="w-full min-h-screen overflow-x-hidden bg-black bg-opacity-90 scroll-smooth">
-  <!-- Navbar -->
-    <nav class="w-full h-20 flex justify-between items-center px-5 text-white bg-black bg-opacity-90 fixed top-0 z-50">
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import IntelligenceScene from './components/IntelligenceScene.vue'
+import { capabilityGroups, contactChannels, experience, projects } from './data/portfolio.js'
+import subjectFrame from './assets/archive-frames/subject-reconstruction.png'
+import personnelFrame from './assets/archive-frames/personnel-profile.png'
+import communicationFrame from './assets/archive-frames/communication-profile.png'
+import cv from './assets/Dean-Mark_Belano_CV.pdf'
 
-      <!-- Hamburger Button (Mobile) -->
-      <button @click="isNavOpen = !isNavOpen" class="md:hidden focus:outline-none">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-            d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
+const sections = [
+  { id: 'identification', number: '00', title: 'IDENTIFICATION', short: 'Home' },
+  { id: 'personnel', number: '01', title: 'PERSONNEL FILE', short: 'About' },
+  { id: 'operations', number: '02', title: 'OPERATIONS', short: 'Projects' },
+  { id: 'capabilities', number: '03', title: 'CAPABILITIES', short: 'Skills' },
+  { id: 'field-record', number: '04', title: 'FIELD RECORD', short: 'History' },
+  { id: 'communication', number: '05', title: 'COMMUNICATION', short: 'Contact' },
+]
+const dialTicks = Array.from({ length: 24 }, (_, index) => index)
 
-      <!-- Navigation Links -->
-      <ul :class="['flex-col md:flex-row md:flex space-y-4 md:space-y-0 md:space-x-12 text-lg font-semibold px-10 absolute md:static top-20 left-0 w-full md:w-auto bg-black md:bg-transparent transition-all duration-300 z-40', isNavOpen ? 'flex' : 'hidden']">
-        <li class="hover:text-[#FF9A00] hover:underline hover:underline-offset-4">
-          <a href="#Home" :class="{ 'text-[#FF9A00] underline underline-offset-4': activeSection === 'Home'}" @click="activeSection = 'Home'; isNavOpen = false">Home</a>
-        </li>
-        <li class="hover:text-[#FF9A00] hover:underline hover:underline-offset-4">
-          <a href="#About" :class="{ 'text-[#FF9A00] underline underline-offset-4': activeSection === 'About'}" @click="activeSection = 'About'; isNavOpen = false">About</a>
-        </li>
-        <li class="hover:text-[#FF9A00] hover:underline hover:underline-offset-4">
-          <a href="#Skills" :class="{ 'text-[#FF9A00] underline underline-offset-4': activeSection === 'Skills'}" @click="activeSection = 'Skills'; isNavOpen = false">Skills</a>
-        </li>
-        <li class="hover:text-[#FF9A00] hover:underline hover:underline-offset-4">
-          <a href="#Projects" :class="{ 'text-[#FF9A00] underline underline-offset-4': activeSection === 'Projects'}" @click="activeSection = 'Projects'; isNavOpen = false">Projects</a>
-        </li>
-      </ul>
-    </nav>
+const activeSection = ref('identification')
+const selectedProject = ref(projects[0])
+const selectedCapability = ref(null)
+const navOpen = ref(false)
+const paletteOpen = ref(false)
+const contactOpen = ref(false)
+const introComplete = ref(false)
+const introProgress = ref(0)
+const reducedMotion = ref(false)
+const cursor = ref({ x: 0, y: 0, visible: false, label: '', mode: 'normal' })
+const portraitScanner = ref({ x: 50, active: false })
+const projectDrag = ref({ active: false, distance: 0, startX: 0 })
+const projectTransition = ref(false)
+const messageSent = ref(false)
+const revealedSections = ref(new Set())
+let observer
+let holdFrame
+let holdStartedAt = 0
 
-  <div id="Home" class="w-full min-h-screen flex flex-col justify-center items-center text-white space-y-10 pt-10 md:pt-20 px-4 md:px-10 bg-black">
-    <div class="flex flex-col lg:flex-row justify-between items-center gap-10 lg:gap-[140px] mb-20 max-w-screen-xl w-full">
-      
-      <!-- Text Content -->
-      <div class="flex flex-col justify-center items-start space-y-5 text-left max-w-lg">
-        <h1 class="text-3xl md:text-5xl font-bold">Hi, I'm Dean</h1>
-        <h2 class="text-xl md:text-2xl font-semibold">
-          A <span class="text-[#FF9A00]">Software Developer</span> and 
-          <span class="text-[#8F0900]">UI/UX designer</span>
-        </h2>
-        <p class="text-base md:text-lg font-normal">
-          This is a brief introduction about myself and my work, showcasing my passion for creativity and dedication to delivering high-quality results.
-        </p>
-        <div class="flex flex-row justify-start items-center space-x-5 mt-5">
-          <button @click="downloadCV" class="bg-[#FF9A00] px-5 py-2 rounded-md text-white font-semibold cursor-pointer hover:bg-[#CC7A00] transition duration-300 transform hover:scale-105">
-            Download CV
-          </button>
-          <button @click="showContactMe" class="bg-[#360900] px-5 py-2 rounded-md text-white font-semibold cursor-pointer hover:bg-[#8F0900] transition duration-300 transform hover:scale-105">
-            Contact Me
-          </button>
-        </div>
-      </div>
+const currentIndex = computed(() => sections.findIndex((section) => section.id === activeSection.value))
+const sectionProgress = computed(() => `${Math.max(0, currentIndex.value) / (sections.length - 1) * 100}%`)
+const projectIndex = computed(() => projects.findIndex((project) => project.id === selectedProject.value.id))
+const relatedCapabilityProjects = computed(() => selectedCapability.value ? projects.filter((project) => project.technologies.includes(selectedCapability.value)) : [])
+const projectPanelStyle = computed(() => {
+  const distance = projectDrag.value.distance
+  const rotation = Math.max(-8, Math.min(8, -distance / 38))
+  const opacity = Math.max(.56, 1 - Math.abs(distance) / 700)
+  return { transform: `translate3d(${distance}px, 0, 0) rotateY(${rotation}deg)`, opacity }
+})
 
-      <!-- Image -->
-      <img src="./assets/images/lwl.png" alt="Dean" class="w-48 h-48 md:w-64 md:h-64 rounded-full object-cover border-4 border-[#6E1200]" />
-    </div>
-  </div>
-   
-  <!--About-->
-   <div id="About" class="w-full min-h-screen flex flex-col lg:flex-row justify-center items-center text-white px-4 py-10
-    bg-[radial-gradient(at_30%_20%,_white_2%,_zinc-900_98%)]
-    bg-[url('./assets/images/about-us_bg.png')] bg-cover bg-center bg-no-repeat bg-blend-overlay">
+function navigateTo(id) {
+  navOpen.value = false
+  paletteOpen.value = false
+  document.getElementById(id)?.scrollIntoView({ behavior: reducedMotion.value ? 'auto' : 'smooth' })
+}
+function selectProject(project) {
+  if (selectedProject.value.id === project.id) return
+  selectedProject.value = project
+  projectDrag.value.distance = 0
+  projectTransition.value = true
+  window.setTimeout(() => { projectTransition.value = false }, reducedMotion.value ? 1 : 480)
+}
+function changeProject(step) {
+  const nextIndex = (projectIndex.value + step + projects.length) % projects.length
+  selectProject(projects[nextIndex])
+}
+function beginProjectDrag(event) {
+  projectDrag.value = { active: true, distance: 0, startX: event.clientX }
+  event.currentTarget?.setPointerCapture?.(event.pointerId)
+}
+function moveProjectDrag(event) {
+  if (!projectDrag.value.active) return
+  projectDrag.value.distance = event.clientX - projectDrag.value.startX
+}
+function endProjectDrag() {
+  if (!projectDrag.value.active) return
+  const distance = projectDrag.value.distance
+  projectDrag.value.active = false
+  if (Math.abs(distance) > 70) changeProject(distance < 0 ? 1 : -1)
+  projectDrag.value.distance = 0
+}
+function handleProjectKey(event) {
+  if (event.key === 'ArrowRight') { event.preventDefault(); changeProject(1) }
+  if (event.key === 'ArrowLeft') { event.preventDefault(); changeProject(-1) }
+}
+function selectCapability(capability) {
+  selectedCapability.value = selectedCapability.value === capability ? null : capability
+}
+function scanPortrait(event) {
+  const bounds = event.currentTarget.getBoundingClientRect()
+  const x = Math.max(4, Math.min(96, ((event.clientX - bounds.left) / bounds.width) * 100))
+  portraitScanner.value = { x, active: true }
+  if (event.currentTarget.classList.contains('case-file__visual')) event.currentTarget.style.setProperty('--scan-x', `${x}%`)
+}
+function resetPortraitScan() {
+  portraitScanner.value = { x: 50, active: false }
+}
+function downloadCV() {
+  const link = document.createElement('a')
+  link.href = cv
+  link.download = 'Dean-Mark_Belano_CV.pdf'
+  link.click()
+}
+function submitContact(event) {
+  const form = event.currentTarget
+  const fields = new FormData(form)
+  const subject = encodeURIComponent(fields.get('subject') || 'Portfolio inquiry')
+  const body = encodeURIComponent(`Name: ${fields.get('name')}\nEmail: ${fields.get('email')}\n\n${fields.get('message')}`)
+  messageSent.value = true
+  window.location.href = `mailto:${contactChannels.email}?subject=${subject}&body=${body}`
+}
+function updateCursor(event) { cursor.value = { ...cursor.value, x: event.clientX, y: event.clientY, visible: true } }
+function setCursorLabel(label) {
+  const mode = label.startsWith('DRAG') ? 'drag' : label.startsWith('TARGET') ? 'project' : label ? 'button' : 'normal'
+  cursor.value = { ...cursor.value, label, mode }
+}
+function clearCursorLabel() { cursor.value = { ...cursor.value, label: '', mode: 'normal' } }
 
-    <!-- Image Section -->
-    <div class="flex justify-center items-center mb-10 lg:mb-0 lg:mr-20">
-      <img src="./assets/images/portfolio_img.jpg" alt="About Me Image"
-        class="w-full max-w-xs sm:max-w-sm md:max-w-md lg:max-w-[600px] h-auto object-cover rounded-lg" />
-    </div>
-
-    <!-- Text Section -->
-    <div class="flex flex-col justify-center items-center space-y-5 text-left max-w-3xl">
-      <div class="py-10 px-6 bg-white/50 backdrop-blur-md rounded-lg space-y-10 w-full max-w-md">
-        <h1 class="text-3xl md:text-4xl font-bold text-[#360900] text-end italic">About Me</h1>
-        <p class="text-base md:text-lg font-semibold text-gray-900
-          first-letter:text-5xl md:first-letter:text-6xl
-          first-letter:font-semibold first-letter:float-left
-          first-letter:mr-3 first-letter:leading-none first-letter:-mt-3">
-          Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vestibulum varius turpis eros, eget varius sem molestie eget.
-          Sed porta odio et commodo faucibus. Aliquam lacinia maximus felis, eget egestas lorem convallis eget.
-          Curabitur nunc nisi, lobortis at dignissim ut, venenatis a diam. Curabitur maximus aliquet tortor, sed porta leo pharetra ac.
-          Nam vestibulum gravida mauris, ut congue risus pulvinar a. In dolor massa, faucibus non erat at, tincidunt auctor dolor.
-          Duis eu sapien ut lorem fringilla sodales. Donec varius aliquet erat, at tempor neque convallis in.
-          Morbi tincidunt et elit sed porttitor.
-        </p>
-      </div>
-    </div>
-  </div>
-
-    <div id="Skills" class="w-full min-h-screen flex flex-col justify-center items-center bg-[#171717] p-6 md:p-10">
-    <!-- Skills Icon -->
-    <img src="./assets/images/skills.png" alt="Skills Icon" class="w-1/2 sm:w-1/3 md:w-1/4 mb-10" />
-
-    <!-- Skills Content -->
-    <div class="flex flex-col lg:flex-row justify-center items-center gap-10 w-full max-w-screen-xl">
-      
-      <!-- Tool Lists -->
-      <div class="flex flex-col space-y-10 w-full max-w-3xl">
-        <!-- Design Tools -->
-        <ul class="flex flex-wrap items-center text-white text-xl md:text-2xl font-bold bg-gray-700 rounded-lg px-5 py-4 gap-x-6 gap-y-4">
-          <span class="w-full mb-2">Design Tools</span>
-          <li class="border-l-2 border-white h-10"></li>
-          <li><img src="./assets/images/photoshop.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/illustrator.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/figma.png" class="w-16 md:w-20" /></li>
-        </ul>
-
-        <!-- Frontend Tools -->
-        <ul class="flex flex-wrap items-center text-white text-xl md:text-2xl font-bold bg-gray-700 rounded-lg px-5 py-4 gap-x-6 gap-y-4">
-          <span class="w-full mb-2">Frontend Tools</span>
-          <li class="border-l-2 border-white h-10"></li>
-          <li><img src="./assets/images/html.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/css-3.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/vue.png" class="w-16 md:w-20" /></li>
-        </ul>
-
-        <!-- Backend Tools -->
-        <ul class="flex flex-wrap items-center text-white text-xl md:text-2xl font-bold bg-gray-700 rounded-lg px-5 py-4 gap-x-6 gap-y-4">
-          <span class="w-full mb-2">Backend Tools</span>
-          <li class="border-l-2 border-white h-10"></li>
-          <li><img src="./assets/images/python.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/postgresql.png" class="w-16 md:w-20" /></li>
-          <li><img src="./assets/images/git.png" class="w-16 md:w-20" /></li>
-        </ul>
-      </div>
-
-      <!-- Skills Description -->
-      <div class="flex flex-col justify-center items-start bg-gray-700 rounded-lg p-6 md:p-10 space-y-10 w-full max-w-3xl">
-        <div class="flex flex-col md:flex-row justify-between items-start gap-10">
-          
-          <!-- Technical Skills -->
-          <div class="flex flex-col space-y-5 max-w-md">
-            <h1 class="text-lg md:text-xl font-bold italic text-[#FF9A00]">Technical Skills</h1>
-            <ul class="font-semibold text-white list-disc list-inside space-y-3">
-              <li>Proficient in front-end development.</li>
-              <li>Experienced with Vue.js framework.</li>
-              <li>Familiarity with Python</li>
-              <li>DBMS using PostgreSQL.</li>
-              <li>Version control using Git and GitHub.</li>
-            </ul>
-          </div>
-
-          <!-- Divider -->
-          <div class="hidden md:block border-l-2 border-gray-500 h-auto"></div>
-
-          <!-- Soft Skills -->
-          <div class="flex flex-col space-y-5 max-w-md">
-            <h1 class="text-lg md:text-xl font-bold italic text-[#FF9A00]">Soft Skills</h1>
-            <ul class="font-semibold text-white list-disc list-inside space-y-3">
-              <li>Team Collaboration</li>
-              <li>Problem Solving</li>
-              <li>Time Management</li>
-              <li>Communication</li>
-              <li>Detail Oriented</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- Projects Section -->
-    <div id="Projects" class="w-full min-h-screen flex flex-col justify-center items-center bg-black px-4 py-10">
-      <div class="flex flex-col justify-center items-center space-y-5 text-white/40">
-        <h1 class="text-3xl md:text-4xl font-bold text-[#FF9A00]">Projects</h1>
-        <p class="text-base md:text-lg font-normal max-w-2xl text-center tracking-wider italic">
-          Here are some of the projects I've worked on, showcasing my skills and expertise in software development and UI/UX design.
-        </p>
-
-        <!-- Project Cards Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-10 mt-10 w-full max-w-screen-xl">
-          <!-- Project 1 -->
-          <div class="bg-gray-800 rounded-lg overflow-hidden shadow-lg transform hover:scale-105 transition-transform duration-300">
-            <img src="./assets/images/project_1.png" alt="Project 1" class="w-full h-60 object-cover" />
-            <div class="p-5">
-              <h2 class="text-lg md:text-xl font-bold text-white mb-2">Red Carpet Wedding Services</h2>
-              <p class="text-gray-300 text-sm md:text-base">A full-featured event booking landing platform with user authentication, supplier viewing, and book tracking.</p>
-            </div>
-          </div>
-
-          <!-- Project 2 -->
-          <div class="bg-gray-800 rounded-lg overflow-hidden shadow-lg transform hover:scale-105 transition-transform duration-300">
-            <img src="./assets/images/project_2.png" alt="Project 2" class="w-full h-60 object-cover" />
-            <div class="p-5">
-              <h2 class="text-lg md:text-xl font-bold text-white mb-2">Events Information Management System</h2>
-              <p class="text-gray-300 text-sm md:text-base">A management console designed to help staff and administrators manage event bookings, track customer data, and monitor scheduling efficiently.</p>
-            </div>
-          </div>
-
-          <!-- Project 3 -->
-          <div class="bg-gray-800 rounded-lg overflow-hidden shadow-lg transform hover:scale-105 transition-transform duration-300">
-            <img src="./assets/images/project_3.png" alt="Project 3" class="w-full h-60 object-cover" />
-            <div class="p-5">
-              <h2 class="text-lg md:text-xl font-bold text-white mb-2">Appthritis UI/UX</h2>
-              <p class="text-gray-300 text-sm md:text-base">A high level prototype mobile application that simulates the prevention of Osteoarthritis primarily with Elder People.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pagination Dots -->
-        <div class="flex items-center justify-center space-x-2 mt-8">
-          <button class="w-3 h-3 rounded-full bg-blue-600 transition duration-300 cursor-pointer"></button>
-          <button class="w-3 h-3 rounded-full bg-gray-300 hover:bg-blue-400 transition duration-300 cursor-pointer"></button>
-          <button class="w-3 h-3 rounded-full bg-gray-300 hover:bg-blue-400 transition duration-300 cursor-pointer"></button>
-          <button class="w-3 h-3 rounded-full bg-gray-300 hover:bg-blue-400 transition duration-300 cursor-pointer"></button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Footer -->
-    <div class="w-full flex flex-col justify-center items-center bg-[#171717] px-4 py-6">
-      <div class="flex flex-col md:flex-row justify-between items-center w-full max-w-screen-xl space-y-4 md:space-y-0 md:space-x-10">
-        <p class="text-gray-500 text-sm md:text-md font-semibold text-center md:text-left">
-          &copy; 2024 Dean's Portfolio. All rights reserved.
-        </p>
-        <div class="flex flex-row justify-center items-center space-x-4 text-white">
-          <a href="#" class="hover:text-[#FF9A00] transition duration-300">
-            <img src="./assets/images/linkedin.png" alt="LinkedIn" class="w-6 h-6 md:w-7 md:h-7 transform hover:scale-110 transition-transform duration-300" />
-          </a>
-          <a href="#" class="hover:text-[#FF9A00] transition duration-300">
-            <img src="./assets/images/facebook.png" alt="Facebook" class="w-6 h-6 md:w-7 md:h-7 transform hover:scale-110 transition-transform duration-300" />
-          </a>
-          <a href="#" class="hover:text-[#FF9A00] transition duration-300">
-            <img src="./assets/images/github.png" alt="GitHub" class="w-6 h-6 md:w-7 md:h-7 transform hover:scale-110 transition-transform duration-300" />
-          </a>
-          <a href="#" class="hover:text-[#FF9A00] transition duration-300">
-            <img src="./assets/images/gmail.png" alt="Gmail" class="w-6 h-6 md:w-7 md:h-7 transform hover:scale-110 transition-transform duration-300" />
-          </a>
-          <a href="#" class="hover:text-[#FF9A00] transition duration-300">
-            <img src="./assets/images/twitter.png" alt="Twitter" class="w-6 h-6 md:w-7 md:h-7 transform hover:scale-110 transition-transform duration-300" />
-          </a>
-        </div>
-      </div>
-    </div>
-
-    </div>
-
- 
-    <div v-if="contactMe" @click.self="closeContactMe" class="fixed inset-0 bg-gray-800/50 overflow-y-auto flex justify-center items-center z-999">
-      <div class="bg-white p-5 rounded-lg shadow-lg h-[500px] w-[560px] border-l-4">
-        <div class="flex flex-col items-center mb-4">
-          <h2 class="text-2xl text-gray-900 itatlic font-bold mb-2">Contact Me</h2>
-          <p class="text-gray-600 mb-4 text-center">Feel free to reach out to me via email. I would happy to answer your questions.</p>
-          </div>
-          <div class = "flex flex-col justify-center items-start space-y-7">
-           <input type="text" placeholder="Name" class ="w-3/4 p-2 mb-3 border border-gray-300 rounded shadow-sm" />
-           <input type="email" placeholder="Email" class ="w-full p-2 mb-3 border border-gray-300 rounded shadow-sm" />
-           <input type="text" placeholder="Subject" class="w-full p-2 mb-3 border border-gray-300 rounded shadow-sm"/>
-            <textarea placeholder="Message" class = "w-full p-2 mb-3 border border-gray-300 rounded h-20 shadow-sm"></textarea>
-        </div>
-        <div class="flex justify-end space-x-3 mt-5">
-          <button @click="closeContactMe" class="bg-gray-500 text-white px-4 py-2 rounded hover:bg-gray-600 transition duration-300 cursor-pointer">Close</button>
-          <button class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition duration-300 cursor-pointer">Send</button>
-      </div>
-      </div>
-    </div>
-
-</template>
-
-<script>
-
-
-export default {
-  name: 'MyPortfolio',
-
-
-  data() {
-    return {
-      home: true,
-      activeSection: 'Home',
-      contactMe: false,
-      isNavOpen: false,
-    };
-  },
-  methods: {
-    downloadCV() {
-      const link = document.createElement('a');
-      link.href = "./assets/Dean-Mark_Belano_CV.pdf";
-      link.download = 'Dean-Mark_Belano_CV.pdf';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    },
-    showContactMe() {
-      this.contactMe = true;
-    },
-    closeContactMe() {
-      this.contactMe = false;
-    }
-
+function beginHold(event) {
+  if (introComplete.value) return
+  event?.preventDefault?.()
+  holdStartedAt = performance.now() - (introProgress.value * 1200)
+  cancelAnimationFrame(holdFrame)
+  const tick = (now) => {
+    introProgress.value = Math.min(1, (now - holdStartedAt) / 1200)
+    if (introProgress.value >= 1) { finishIntro(); return }
+    holdFrame = requestAnimationFrame(tick)
   }
+  holdFrame = requestAnimationFrame(tick)
+}
+function endHold() {
+  if (introComplete.value) return
+  cancelAnimationFrame(holdFrame)
+  const start = introProgress.value
+  const started = performance.now()
+  const reverse = (now) => {
+    introProgress.value = Math.max(0, start - ((now - started) / 350))
+    if (introProgress.value > 0) holdFrame = requestAnimationFrame(reverse)
+  }
+  holdFrame = requestAnimationFrame(reverse)
+}
+function finishIntro() {
+  introProgress.value = 1
+  introComplete.value = true
+  cancelAnimationFrame(holdFrame)
+  sessionStorage.setItem('dmb-archive-open', 'true')
+}
+function handleIntroKey(event) {
+  if (event.key !== ' ' && event.key !== 'Enter') return
+  event.preventDefault()
+  if (event.type === 'keydown' && !event.repeat) beginHold(event)
+  if (event.type === 'keyup') endHold()
+}
+function handleGlobalKey(event) {
+  const editable = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); paletteOpen.value = !paletteOpen.value }
+  else if (event.key === '/' && !editable) { event.preventDefault(); paletteOpen.value = true }
+  else if (event.key === 'Escape') { paletteOpen.value = false; contactOpen.value = false }
+}
 
-};
-
+onMounted(async () => {
+  reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  introComplete.value = sessionStorage.getItem('dmb-archive-open') === 'true' || reducedMotion.value
+  await nextTick()
+  observer = new IntersectionObserver((entries) => {
+    entries.filter((entry) => entry.isIntersecting).forEach((entry) => {
+      revealedSections.value = new Set([...revealedSections.value, entry.target.id])
+    })
+    const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+    if (visible) activeSection.value = visible.target.id
+  }, { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.4, 0.7] })
+  sections.forEach(({ id }) => { const element = document.getElementById(id); if (element) observer.observe(element) })
+  window.addEventListener('keydown', handleGlobalKey)
+  window.addEventListener('mousemove', updateCursor, { passive: true })
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  cancelAnimationFrame(holdFrame)
+  window.removeEventListener('keydown', handleGlobalKey)
+  window.removeEventListener('mousemove', updateCursor)
+})
 </script>
 
-<style scoped>
- html {
-  scroll-behavior: smooth;
- }
+<template>
+  <div class="archive-shell" :class="{ 'cursor-ready': cursor.visible }" @mouseleave="clearCursorLabel">
+    <IntelligenceScene :reduced-motion="reducedMotion" :section-id="activeSection" />
+    <div class="grain" aria-hidden="true"></div>
 
-</style>
+    <div v-if="!introComplete" class="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+      <div class="intro__grid"></div>
+      <div class="intro__panel">
+        <p class="eyebrow">PERSONNEL INTELLIGENCE SYSTEM</p>
+        <div class="intro__rule"></div>
+        <p class="mono intro__label">PERSONNEL RECORD</p>
+        <h1 id="intro-title">DMB-001</h1>
+        <div class="redacted-list" aria-hidden="true"><span>IDENTITY <i></i></span><span>DESIGNATION <i></i></span><span>CLEARANCE <i></i></span></div>
+        <p class="mono intro__status">{{ introProgress > 0 ? 'DECLASSIFYING' : 'CLEARANCE REQUIRED' }}</p>
+        <button class="declassify-control" type="button" aria-label="Hold to enter the archive" @pointerdown="beginHold" @pointerup="endHold" @pointerleave="endHold" @keydown="handleIntroKey" @keyup="handleIntroKey"><span class="declassify-control__ring" :style="{ '--progress': `${introProgress * 360}deg` }"></span><span>{{ introProgress > 0 ? `${Math.round(introProgress * 100)}%` : 'HOLD' }}</span></button>
+        <p class="mono intro__hint">HOLD TO DECLASSIFY / OR PRESS ENTER</p>
+        <button class="intro__skip" type="button" @click="finishIntro">ENTER ARCHIVE</button>
+      </div>
+    </div>
+
+    <header class="archive-header">
+      <a class="brand" href="#identification" @click.prevent="navigateTo('identification')" @mouseenter="setCursorLabel('OPEN')"><span class="brand__mark">DMB</span><span class="brand__slash">//</span><span class="brand__name">ARCHIVE</span></a>
+      <div class="header-status"><span class="status-dot"></span> SYS // ONLINE</div>
+      <button class="menu-toggle" type="button" :aria-expanded="navOpen" aria-controls="archive-nav" @click="navOpen = !navOpen"><span></span><span></span><span></span><span class="sr-only">Toggle navigation</span></button>
+      <nav id="archive-nav" class="archive-nav" :class="{ 'is-open': navOpen }" aria-label="Primary navigation">
+        <a v-for="section in sections" :key="section.id" :href="`#${section.id}`" :class="{ active: activeSection === section.id }" @click.prevent="navigateTo(section.id)" @mouseenter="setCursorLabel('OPEN')"><span>{{ section.number }}</span> {{ section.short }}</a>
+        <button class="palette-trigger" type="button" @click="paletteOpen = true">⌘K <span>COMMANDS</span></button>
+      </nav>
+    </header>
+
+    <aside class="section-rail" aria-label="Section progress"><span class="mono">ARCHIVE / 2026</span><div class="section-rail__track"><span :style="{ height: sectionProgress }"></span></div><span class="mono">{{ sections[currentIndex]?.number ?? '00' }} / 05</span></aside>
+
+    <main>
+      <section id="identification" class="hero section-wrap" :class="{ 'is-revealed': revealedSections.has('identification') }" aria-labelledby="hero-title">
+        <div class="section-kicker"><span>00</span><span>//</span><span>IDENTIFICATION</span></div>
+        <div class="hero__instrument" aria-hidden="true"><div class="instrument-ring instrument-ring--outer"><span v-for="tick in dialTicks" :key="tick" :style="{ transform: `rotate(${tick * 15}deg)` }"></span></div><div class="instrument-ring instrument-ring--inner"></div><div class="instrument-center"><span class="mono">DMB-001</span><b></b><small class="mono">SCAN / ACTIVE</small></div><div class="instrument-readout mono"><span>DEPTH 04</span><span>FIELD 00.01</span><span>VECTOR // 087</span></div></div>
+        <div class="hero__copy"><p class="mono hero__subject">SUBJECT: DMB-001 <span>STATUS: ACTIVE</span></p><h1 id="hero-title" class="display-title">DEAN MARK<br><em>BELANO</em></h1><p class="hero__role">FULL-STACK <span>DEVELOPER</span></p><p class="hero__intro">Building reliable digital systems from interface to infrastructure.</p><div class="hero__actions"><button class="button button--primary" type="button" @click="navigateTo('operations')" @mouseenter="setCursorLabel('OPEN')">VIEW OPERATIONS <span>↗</span></button><button class="button button--quiet" type="button" @click="downloadCV">DOWNLOAD CV <span>↓</span></button></div><div class="hero__meta"><span><b>DESIGNATION</b> FULL-STACK DEVELOPER</span><span><b>LOCATION</b> PHILIPPINES</span><span><b>ARCHIVE VERSION</b> 2026</span></div></div>
+        <div class="hero__portrait-wrap" aria-label="Portrait of Dean Mark Belano"><div class="portrait-measure mono">PORTRAIT / PRIMARY</div><div class="target target--top-left" aria-hidden="true"></div><div class="target target--bottom-right" aria-hidden="true"></div><div class="portrait-frame" @pointermove="scanPortrait" @pointerleave="resetPortraitScan"><img :src="subjectFrame" alt="Dean Mark Belano in a formal black suit with a digital reconstruction treatment" /><div class="portrait-scan" :class="{ 'is-interactive': portraitScanner.active }" :style="{ left: `${portraitScanner.x}%` }" aria-hidden="true"><span class="portrait-scan__beam"></span><span class="portrait-scan__data mono">RECONSTRUCT</span></div><div class="portrait-analysis" :style="{ left: `${portraitScanner.x}%` }" aria-hidden="true"><span>EDGE // TRACE</span><span>POINTS // 087%</span></div></div><div class="portrait-data mono"><span>SUBJECT // DMB-001</span><span>DESIGNATION // FULL-STACK DEVELOPER</span><span>STATUS // ACTIVE / SCAN // 087%</span></div></div>
+        <div class="hero__coordinates mono" aria-hidden="true">X 014.220 / Y 072.981<br>FIELD 00.01</div>
+      </section>
+      <div class="archive-tape" aria-hidden="true"><div class="archive-tape__track mono"><span>DMB-001</span><i>///</i><span>FULL-STACK DEVELOPER</span><i>///</i><span>INTERFACES</span><i>///</i><span>SYSTEMS</span><i>///</i><span>DATA</span><i>///</i><span>ARCHIVE 2026</span><i>///</i><span>DMB-001</span><i>///</i><span>FULL-STACK DEVELOPER</span><i>///</i><span>INTERFACES</span><i>///</i></div></div>
+
+      <section id="personnel" class="dossier section-wrap" :class="{ 'is-revealed': revealedSections.has('personnel') }" aria-labelledby="personnel-title"><div class="section-kicker"><span>01</span><span>//</span><span>PERSONNEL FILE</span></div><div class="dossier__layout"><div><p class="mono data-label">SUBJECT / RECONSTRUCTED</p><h2 id="personnel-title" class="section-title">A DEVELOPER<br>WITH RANGE.</h2><div class="dossier-frame"><img :src="personnelFrame" alt="Dean Mark Belano profile frame" loading="lazy" /><span class="mono">SCAN // PERSONNEL / 01</span></div></div><div class="dossier__copy"><p class="mono data-label">PROFILE / DMB-001</p><p>Dean Mark Belano is a full-stack developer focused on turning clear ideas into dependable digital experiences. His work spans interface design, application development, and the data systems behind them.</p><p class="muted">The record is intentionally direct: useful software, considered interfaces, and the craft to connect both.</p><div class="dossier__facts"><span><b>DESIGNATION</b> FULL-STACK DEVELOPER</span><span><b>CURRENT FOCUS</b> INTERFACE TO INFRASTRUCTURE</span><span><b>IDENTIFIER</b> DMB-001</span></div></div></div></section>
+
+      <section id="operations" class="operations section-wrap" :class="{ 'is-revealed': revealedSections.has('operations') }" aria-labelledby="operations-title"><div class="section-kicker"><span>02</span><span>//</span><span>OPERATIONS</span></div><div class="operations__heading"><div><p class="mono data-label">SELECT OPERATION / SWIPE TO NAVIGATE</p><h2 id="operations-title" class="section-title">FIELD<br>WORK.</h2></div><p class="operations__note">Three records currently indexed.<br>Choose, drag, or use the controls.</p></div><div class="operations__layout"><div class="operation-list" role="tablist" aria-label="Project operations"><button v-for="(project, index) in projects" :key="project.id" class="operation-row" :class="{ active: selectedProject.id === project.id }" type="button" role="tab" :aria-selected="selectedProject.id === project.id" @click="selectProject(project)" @mouseenter="setCursorLabel(`TARGET // ${project.id}`)" @mouseleave="clearCursorLabel"><span class="operation-row__number">0{{ index + 1 }}</span><span class="operation-row__name">{{ project.name }}<small>{{ project.title }}</small></span><span class="operation-row__open">OPEN FILE <b>↗</b></span></button></div><div class="project-carousel" tabindex="0" aria-label="Swipeable project archive" @keydown="handleProjectKey"><div class="project-stack" :class="{ 'is-reconstructing': projectTransition }"><article class="case-file case-file--holographic" :style="projectPanelStyle" aria-live="polite" @pointerdown="beginProjectDrag" @pointermove="moveProjectDrag" @pointerup="endProjectDrag" @pointercancel="endProjectDrag" @pointerleave="endProjectDrag" @mouseenter="setCursorLabel('DRAG ↔')" @mouseleave="clearCursorLabel"><div class="case-file__visual" @pointermove="scanPortrait"><img :src="selectedProject.image" :alt="`${selectedProject.title} project interface`" loading="lazy" /><div class="project-scanline" aria-hidden="true"></div><div class="project-scan-data mono" aria-hidden="true">SCAN // INSPECT / GRID // ACTIVE</div><span class="case-file__stamp mono">OPERATION // {{ selectedProject.id }}</span><span class="case-file__corner"></span></div><div class="case-file__details"><div><p class="mono data-label">{{ selectedProject.id }} / {{ selectedProject.type }}</p><h3>{{ selectedProject.name }}</h3><p>{{ selectedProject.description }}</p></div><dl><div><dt>ROLE</dt><dd>{{ selectedProject.role }}</dd></div><div><dt>STACK</dt><dd>{{ selectedProject.stack }}</dd></div><div><dt>MODULES</dt><dd>{{ selectedProject.modules }}</dd></div></dl></div></article><div v-for="(project, index) in projects" :key="`depth-${project.id}`" v-show="project.id !== selectedProject.id" class="case-file__depth mono" :style="{ '--depth-index': index }" aria-hidden="true">{{ project.id }} / FILE</div></div><div class="carousel-controls"><button type="button" aria-label="Previous operation" @click="changeProject(-1)" @mouseenter="setCursorLabel('PREVIOUS')">← <span>PREVIOUS</span></button><span class="mono">SWIPE / DRAG {{ String(projectIndex + 1).padStart(2, '0') }} / 03</span><button type="button" aria-label="Next operation" @click="changeProject(1)" @mouseenter="setCursorLabel('NEXT')"><span>NEXT</span> →</button></div></div></div><div class="operation-dossier"><div class="mono data-label">DOSSIER / {{ selectedProject.id }} / RECONSTRUCTED</div><div><span class="mono">MISSION</span><p>{{ selectedProject.description }}</p></div><div><span class="mono">MODULES</span><p>{{ selectedProject.modules }}</p></div></div></section>
+
+      <section id="capabilities" class="capabilities section-wrap" :class="{ 'is-revealed': revealedSections.has('capabilities') }" aria-labelledby="capabilities-title"><div class="section-kicker"><span>03</span><span>//</span><span>CAPABILITIES</span></div><div class="capabilities__heading"><p class="mono data-label">TOOLS / CONNECT RELATIONSHIPS</p><h2 id="capabilities-title" class="section-title">THE<br>TOOLKIT.</h2></div><div class="capabilities__grid"><div v-for="group in capabilityGroups" :key="group.label" class="capability-group"><p class="mono capability-group__label">{{ group.label }}</p><ul><li v-for="item in group.items" :key="item"><button type="button" class="capability-node" :class="{ active: selectedCapability === item, dimmed: selectedCapability && selectedCapability !== item }" @click="selectCapability(item)" @mouseenter="setCursorLabel('TARGET')" @mouseleave="clearCursorLabel"><span class="capability-mark">+</span>{{ item }}</button></li></ul></div></div><div class="capability-network-label mono">RELATIONSHIP FIELD / SELECT A NODE TO TRACE THE RECORD</div><div v-if="selectedCapability" class="capability-connection" aria-live="polite"><div><p class="mono data-label">CONNECT // {{ selectedCapability }}</p><p class="capability-connection__summary">{{ relatedCapabilityProjects.length }} indexed operation{{ relatedCapabilityProjects.length === 1 ? '' : 's' }} connected to this capability.</p></div><div class="capability-links"><button v-for="project in relatedCapabilityProjects" :key="project.id" type="button" @click="selectProject(project); navigateTo('operations')">{{ project.id }} / {{ project.name }} <span>↗</span></button></div></div><p class="capabilities__foot mono">NO RANKINGS. NO FABRICATED PERCENTAGES. SELECT A NODE TO CONNECT THE RECORD.</p></section>
+
+      <section id="field-record" class="field-record section-wrap" :class="{ 'is-revealed': revealedSections.has('field-record') }" aria-labelledby="record-title"><div class="section-kicker"><span>04</span><span>//</span><span>FIELD RECORD</span></div><div class="field-record__heading"><p class="mono data-label">HISTORY / SELECTED ENTRIES</p><h2 id="record-title" class="section-title">THE<br>RECORD.</h2></div><div class="timeline"><article v-for="item in experience" :key="item.role" class="timeline__entry"><div class="timeline__year mono">{{ item.year }}</div><div class="timeline__line"><span></span></div><div class="timeline__content"><p class="mono data-label">ROLE / EXPERIENCE</p><h3>{{ item.role }}</h3><p>{{ item.description }}</p></div></article></div></section>
+
+      <section id="communication" class="communication section-wrap" :class="{ 'is-revealed': revealedSections.has('communication') }" aria-labelledby="communication-title"><div class="section-kicker"><span>05</span><span>//</span><span>COMMUNICATION</span></div><div class="communication__layout"><div><p class="mono data-label">ESTABLISH CHANNEL</p><h2 id="communication-title" class="section-title">LET'S BUILD<br><em>SOMETHING.</em></h2><p class="communication__copy">Have a project, opportunity, or system worth building?</p><button class="button button--primary" type="button" @click="contactOpen = true">SEND MESSAGE <span>↗</span></button></div><div><div class="communication-frame"><img :src="communicationFrame" alt="Dean Mark Belano communication profile frame" loading="lazy" /><span class="mono">CHANNEL // OUTBOUND</span></div><div class="channels"><p class="mono data-label">CHANNELS</p><a class="channel-row" :href="`mailto:${contactChannels.email}`" @mouseenter="setCursorLabel('OPEN')" @mouseleave="clearCursorLabel"><span>EMAIL</span><span class="muted">{{ contactChannels.email }}</span></a><a class="channel-row" :href="contactChannels.github" target="_blank" rel="noreferrer" @mouseenter="setCursorLabel('OPEN')" @mouseleave="clearCursorLabel"><span>GITHUB</span><span class="muted">github.com/dinmaku ↗</span></a><a class="channel-row" :href="contactChannels.linkedin" target="_blank" rel="noreferrer" @mouseenter="setCursorLabel('OPEN')" @mouseleave="clearCursorLabel"><span>LINKEDIN</span><span class="muted">linkedin.com/in/dean-mark-belano ↗</span></a></div></div></div></section>
+    </main>
+
+    <footer class="archive-footer"><span class="mono">DMB // ARCHIVE</span><span class="mono">PERSONNEL INTELLIGENCE SYSTEM</span><span class="mono">© 2026 DEAN MARK BELANO</span></footer>
+    <div v-if="cursor.visible" class="target-cursor" :class="[{ 'has-label': cursor.label }, `is-${cursor.mode}`]" :style="{ left: `${cursor.x}px`, top: `${cursor.y}px` }" aria-hidden="true"><span>{{ cursor.label }}</span></div>
+
+    <div v-if="paletteOpen" class="palette-backdrop" @click.self="paletteOpen = false"><section class="command-palette" role="dialog" aria-modal="true" aria-labelledby="palette-title"><div class="command-palette__top"><p id="palette-title" class="mono">COMMAND INTERFACE</p><button type="button" aria-label="Close command interface" @click="paletteOpen = false">ESC</button></div><p class="command-palette__prompt mono">&gt; <span></span></p><button v-for="section in sections.slice(1)" :key="section.id" type="button" class="command-item" @click="navigateTo(section.id)"><span>OPEN {{ section.title }}</span><kbd>↵</kbd></button><button type="button" class="command-item" @click="contactOpen = true; paletteOpen = false"><span>ESTABLISH COMMUNICATION</span><kbd>↵</kbd></button></section></div>
+
+    <div v-if="contactOpen" class="contact-backdrop" @click.self="contactOpen = false"><section class="contact-modal" role="dialog" aria-modal="true" aria-labelledby="contact-title"><div class="contact-modal__top"><p class="mono">CHANNEL / OUTBOUND</p><button type="button" aria-label="Close contact form" @click="contactOpen = false">×</button></div><h2 id="contact-title">ESTABLISH<br><em>CONTACT.</em></h2><p class="muted">Prepare a message for Dean. Your default email client will open with the verified channel addressed.</p><form @submit.prevent="submitContact"><label>NAME<input required type="text" name="name" autocomplete="name" /></label><label>EMAIL<input required type="email" name="email" autocomplete="email" /></label><label>SUBJECT<input type="text" name="subject" value="Portfolio inquiry" /></label><label>MESSAGE<textarea required name="message" rows="4"></textarea></label><button class="button button--primary" type="submit">{{ messageSent ? 'EMAIL CLIENT OPENING' : 'OPEN EMAIL CLIENT' }} <span>↗</span></button></form></section></div>
+  </div>
+</template>
